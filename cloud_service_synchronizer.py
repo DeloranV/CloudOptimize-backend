@@ -1,0 +1,76 @@
+import asyncio
+import time
+
+import aws_mappings
+import cloud_service_model
+
+from cloud_service_parser import load_ec2_api_file, load_elb_api_file, get_available_aws_regions, AwsServiceParser, AzureServiceParser, get_available_azure_regions, get_azure_oauth_token
+from typing import Any, Optional
+from beanie import init_beanie
+from pymongo import AsyncMongoClient
+import project_enums
+
+from aws_mappings import operating_system_mapper
+
+# TODO would be good to have some logging to know what went wrong and what was being parsed etc when it will break
+# TODO also make sure we are not losing any instances with our parse_storage etc...
+# TODO another component - OfferValidator ? Or make this a responsibility of OfferParser to give fields with good values and perform checks
+
+def elb_to_mongodb_model(elb_pricing: dict[str, Any]) -> list[cloud_service_model.LoadBalancerOffer]:
+    products = list()
+    for elb in elb_pricing["products"].values():
+        if elb["attributes"]["usagetype"].find("-TS-") != -1: continue
+        if elb["attributes"]["usagetype"].find("LoadBalancerUsage") == -1: continue
+        if elb["attributes"]["operation"] != "LoadBalancing:Network": continue
+
+        term = list(elb_pricing["terms"]["OnDemand"][elb["sku"]].values())[0] # TODO verify no more entries in terms for an LB
+        offer_term = cloud_service_model.OfferTerm(
+            provider_offer_code=term["offerTermCode"],
+            purchase_option=project_enums.PurchaseOptionEnum.ON_DEMAND,
+            hourly_rate=list(term["priceDimensions"].values())[0]["pricePerUnit"]["USD"] # TODO verify this is right - only one entry for LB
+        )
+
+        load_balancer_offer = cloud_service_model.LoadBalancerOffer(
+            provider=project_enums.ProviderEnum.AWS,
+            provider_sku=elb["sku"],
+            provider_region=elb["attributes"]["regionCode"],
+            continent=aws_mappings.continent_mapper[elb["attributes"]["regionCode"]],
+            service_type=project_enums.ServiceTypeEnum.LOAD_BALANCER,
+            load_balancer_name=elb["productFamily"],
+            offer_term=offer_term
+        )
+        products.append(load_balancer_offer)
+    return products
+
+async def save_to_mongodb():
+    client = AsyncMongoClient()
+    await init_beanie(database=client.db_name, document_models=[cloud_service_model.VirtualMachineOffer, cloud_service_model.LoadBalancerOffer])
+
+    # regions = get_available_aws_regions()
+    aws_parser = AwsServiceParser(['us-east-1'])
+    parsed_data = aws_parser.parse_vm_data()
+    # parsed_data = aws_parser.parse_lb_data()
+
+    print("Inserting AWS data")
+    await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)
+
+    bearer = get_azure_oauth_token()
+    regions = get_available_azure_regions(bearer)
+    azure_parser = AzureServiceParser(['eastus'], bearer, )
+    parsed_data = azure_parser.parse_vm_data()
+
+    print("Inserting Azure data")
+    await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)
+    # await cloud_service_model.LoadBalancerOffer.insert_many(parsed_data)
+
+# TODO ALL THIS DB SAVING SHOULD BE A TRANSACTION
+
+if __name__ == "__main__":
+    # ec2_data = load_aws_api('us-east-1')
+    # postgres_model = to_postgres_ec2_model(ec2_data)
+    # save_postgres_model(postgres_model)
+    #
+    asyncio.run(save_to_mongodb())
+
+    # query_postgres_model()
+    # asyncio.run(query_mongodb_model())
