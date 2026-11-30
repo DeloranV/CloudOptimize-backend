@@ -1,3 +1,4 @@
+import project_enums
 from cloud_service_model import VirtualMachineOffer, VirtualMachineSpecs, LoadBalancerOffer
 from optimizer_model import OptimizationInput, OptimizationOutput, VirtualMachineProposition, SolutionProposition
 
@@ -25,6 +26,10 @@ def convert_filtered_to_output(output_data: list[VirtualMachineOffer]) -> Optimi
 async def filter_stage(input_data: OptimizationInput,
                        provider_region: str = None) -> list[VirtualMachineOffer]:
     search_filter = dict()
+    limit = 100 # TODO ADJUST ACCORDING TO BENCHMARKS
+    if not input_data.cluster_search:
+        if input_data.num_of_results: limit = input_data.num_of_results
+        else: limit = 25
     if provider_region:
         search_filter["provider_region"] = provider_region
     if not input_data.cluster_search:
@@ -60,7 +65,7 @@ async def filter_stage(input_data: OptimizationInput,
     if offer_terms_filters: aggregate_pipeline.append({"$match": {f"offer_terms.{k}": v for k, v in offer_terms_filters.items()}})
     aggregate_pipeline.extend([
         {"$sort": {'offer_terms.hourly_rate': 1}},
-        {"$limit": input_data.num_of_results},
+        {"$limit": limit},
         {"$set": {"offer_terms": ["$offer_terms"]}}])
 
 # TODO if we are interested only in the single cheapest term that satisfies the conditions, maybe dont $set back to list
@@ -70,6 +75,8 @@ async def filter_stage(input_data: OptimizationInput,
         search_filter).aggregate(aggregate_pipeline, projection_model=VirtualMachineOffer).to_list()
     return filtered_list
 
-async def find_load_balancer(provider_region: str) -> list[LoadBalancerOffer]:
-    result = await LoadBalancerOffer.find(LoadBalancerOffer.provider_region == provider_region).to_list()
+async def find_load_balancer(provider_region: str, provider: project_enums.ProviderEnum) -> list[LoadBalancerOffer]:
+    query = LoadBalancerOffer.provider_region == project_enums.ContinentEnum.GLOBAL if (
+            provider == project_enums.ProviderEnum.Azure) else LoadBalancerOffer.provider_region == provider_region
+    result = await LoadBalancerOffer.find(query).to_list()
     return result

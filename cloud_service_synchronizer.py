@@ -46,22 +46,23 @@ async def save_to_mongodb():
     client = AsyncMongoClient()
     await init_beanie(database=client.db_name, document_models=[cloud_service_model.VirtualMachineOffer, cloud_service_model.LoadBalancerOffer])
 
-    # regions = get_available_aws_regions()
+    regions = get_available_aws_regions()
     aws_parser = AwsServiceParser(['us-east-1'])
     parsed_data = aws_parser.parse_vm_data()
     # parsed_data = aws_parser.parse_lb_data()
 
-    print("Inserting AWS data")
-    await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)
+    # print("Inserting AWS data")
+    # await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)
 
-    bearer = get_azure_oauth_token()
-    regions = get_available_azure_regions(bearer)
-    azure_parser = AzureServiceParser(['eastus'], bearer, )
-    parsed_data = azure_parser.parse_vm_data()
+    # bearer = get_azure_oauth_token()
+    # regions = get_available_azure_regions(bearer)
+    # azure_parser = AzureServiceParser(['eastus'], bearer, "ee4a55f0-f1b7-478a-a1f3-53e15caa6b13")
+    # parsed_data = azure_parser.parse_vm_data()
+    # parsed_lb_data = azure_parser.parse_lb_data()
 
     print("Inserting Azure data")
-    await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)
-    # await cloud_service_model.LoadBalancerOffer.insert_many(parsed_data)
+    await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)  # TODO why can we insert loadbalanceroffer into virtualmachineoffer collerction ?
+    # await cloud_service_model.LoadBalancerOffer.insert_many(parsed_lb_data)
 
 # TODO ALL THIS DB SAVING SHOULD BE A TRANSACTION
 

@@ -1,4 +1,4 @@
-import project_enums, aws_mappings
+import project_enums, aws_mappings, azure_mappings
 from filter import filter_stage, find_load_balancer, convert_filtered_to_output
 from optimizer_model import OptimizationInput, OptimizationOutput, SolutionProposition
 from combinatorial import CombinatorialOptimizer, CandidateSet
@@ -14,17 +14,20 @@ async def find_optimal_solutions(input_data: OptimizationInput) -> OptimizationO
 		all_solution_propositions: list[SolutionProposition] = list()
 		for provider in selected_providers:
 			for continent in selected_continents:
-				provider_region_search_space = aws_mappings.continent_to_provider_region[continent]
+				provider_region_search_space = str()
+				if provider == project_enums.ProviderEnum.AWS:
+					provider_region_search_space = aws_mappings.continent_to_provider_region[continent]
+				else: provider_region_search_space = azure_mappings.continent_to_azure_region[continent]
 				for provider_region in provider_region_search_space:
 					input_data.providers = [provider]
 					filtered = await filter_stage(input_data, provider_region)
-					load_balancer = await find_load_balancer(provider_region)
+					load_balancer = await find_load_balancer(provider_region, provider)
 					current_candidate_set = CandidateSet(
 						provider=provider,
 						provider_region=provider_region,
 						continent=continent,
 						virtual_machine_offers=filtered,
-						load_balancer_offer=load_balancer[0]
+						load_balancer_offer=load_balancer[0] if len(load_balancer) > 0 else None
 					)
 					current_combinatorial_optimizer = CombinatorialOptimizer(current_candidate_set)
 					current_solution_proposition = current_combinatorial_optimizer.findOptimalSolution(input_data)
@@ -36,6 +39,11 @@ async def find_optimal_solutions(input_data: OptimizationInput) -> OptimizationO
 				if not best_solutions_per_provider.get(project_enums.ProviderEnum.AWS) or solution.total_hourly_rate < \
 						best_solutions_per_provider[project_enums.ProviderEnum.AWS].total_hourly_rate:
 					best_solutions_per_provider[project_enums.ProviderEnum.AWS] = solution
+			else:
+				if not solution.virtual_machine_propositions: continue
+				if not best_solutions_per_provider.get(project_enums.ProviderEnum.Azure) or solution.total_hourly_rate < \
+						best_solutions_per_provider[project_enums.ProviderEnum.Azure].total_hourly_rate:
+					best_solutions_per_provider[project_enums.ProviderEnum.Azure] = solution
 		result = OptimizationOutput(
 			solution_propositions=[solution for solution in best_solutions_per_provider.values()])
 	else:

@@ -426,6 +426,53 @@ class AzureServiceParser(CloudServiceParser):
             converted.append(virtual_machine_offer)
         return converted
 
+    @staticmethod
+    def _filter_unused_lbs(lb_data: dict[str, Any]) -> dict[str, Any]:
+        filtered = {"products": dict(), "terms": {"OnDemand": dict()}}
+        for item in lb_data["Items"]:
+            if item["meterName"].lower() != "Global Included LB Rules and Outbound Rules".lower(): continue
+            new_meter_name = item["meterName"].replace(" ", "")
+            new_product_name = item["productName"].replace(" ", "")
+            vm_custom_id = f"{new_product_name}-{item['armRegionName']}-{new_meter_name}"
+            filtered["products"][vm_custom_id] = {
+                "vm_custom_id": vm_custom_id,
+                "skuId": item["skuId"],
+                "skuName": item["skuName"],
+                "armRegionName": item["armRegionName"],
+                "productName": item["productName"]
+            }
+            filtered["terms"]["OnDemand"][vm_custom_id] = {
+                "skuId": item["skuId"],
+                "meterId": item["meterId"],
+                "retailPrice": item["retailPrice"]
+            }
+        return filtered
+
+    @staticmethod
+    def _convert_lb_to_model(service_data: dict[str, Any]) -> list[cloud_service_model.LoadBalancerOffer]:
+        converted = list()
+        for sku, lb in service_data["products"].items():
+            term = service_data["terms"]["OnDemand"][sku]  # TODO verify no more entries in terms for an LB
+            offer_term = cloud_service_model.OfferTerm(
+                provider_offer_code=term["meterId"],
+                purchase_option=project_enums.PurchaseOptionEnum.ON_DEMAND,
+                hourly_rate=term["retailPrice"]
+                # TODO verify this is right - only one entry for LB
+            )
+
+            load_balancer_offer = cloud_service_model.LoadBalancerOffer(
+                provider=project_enums.ProviderEnum.Azure,
+                provider_sku=sku,
+                provider_region=lb["armRegionName"],
+                continent=azure_mappings.continent_mapper[lb["armRegionName"]],
+                service_type=project_enums.ServiceTypeEnum.LOAD_BALANCER,
+                load_balancer_name=lb["productName"],
+                offer_term=offer_term
+            )
+            converted.append(load_balancer_offer)
+        return converted
+
+
     def parse_vm_data(self) -> list[cloud_service_model.VirtualMachineOffer]:
         api_version = self._fetch_current_sku_api_version()
         parsed = list()
@@ -443,8 +490,13 @@ class AzureServiceParser(CloudServiceParser):
         return parsed
 
     def parse_lb_data(self) -> list[cloud_service_model.LoadBalancerOffer]:
-        pass
-
+        print("Fetching load-balancer data")
+        lb_data = fetch_api("https://prices.azure.com/api/retail/prices?$filter=serviceName eq 'Load Balancer' and armRegionName eq 'Global'")
+        print("Filtering load-balancer data")
+        filtered = AzureServiceParser._filter_unused_lbs(lb_data)
+        print("Converting load-balancer data")
+        converted = AzureServiceParser._convert_lb_to_model(filtered)
+        return converted
 
 def parse_aws_api(region):
     print("Parsing region", region)
@@ -481,8 +533,6 @@ def get_available_azure_regions(bearer_token: str) -> list[str]:
         headers={'Authorization': f'Bearer {bearer_token}'}
     )
     json_form = req.json()
-    with open('azure_data/azure_regions.json', 'w') as f:
-        json.dump(json_form, f, indent=4)
     for region in json_form["value"]:
         if (region['metadata']['regionType'] == 'Logical'
                 or region['name'].find('stage') != -1
@@ -534,7 +584,10 @@ def parse_azure_pricing_api(region):
         json.dump(json_pages, f, indent=4)
 
 def parse_azure_lb_pricing():
-    url = f"https://prices.azure.com/api/retail/prices?$filter=serviceName eq 'Load Balancer'"
+    url = f"https://prices.azure.com/api/retail/prices?$filter=serviceName eq 'Load Balancer' and armRegionName eq 'Global'"
     req = requests.get(url)
-    with open(f"azure_data/pricing/LB-Offers.json", "w") as f:
+    with open(f"azure_data/pricing/eastus-LB-Offers.json", "w") as f:
         json.dump(req.json(), f, indent=4)
+
+if __name__ == "__main__":
+    parse_azure_lb_pricing()

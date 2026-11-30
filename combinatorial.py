@@ -37,7 +37,7 @@ class CombinatorialOptimizer:
                 "memory_gb": c.virtual_machine_specs.memory_gb,
                 "storage_gb": c.virtual_machine_specs.storage_gb,
                 "gpu_count": c.virtual_machine_specs.gpu_count,
-                "gpu_memory_gb": c.virtual_machine_specs.gpu_memory_gb,
+                "gpu_memory_gb": c.virtual_machine_specs.gpu_memory_gb if c.virtual_machine_specs.gpu_memory_gb else 0.0,
                 "hourly_rate": c.offer_terms[0].hourly_rate
             }
             self.sku_to_mongodb[c.provider_sku] = c
@@ -63,12 +63,14 @@ class CombinatorialOptimizer:
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["gpu_count"]
                          for c in candidate_skus) >= input_data.min_gpu_count, "gpu_count"
-        prob += pl.lpSum(candidate_variables[c] *
-                         self.optimizer_dict[c]["gpu_memory_gb"]
-                         for c in candidate_skus) >= input_data.min_gpu_memory_gb, "gpu_memory_gb"
-        prob += pl.lpSum(candidate_variables[c] *
-                         self.optimizer_dict[c]["hourly_rate"]
-                         for c in candidate_skus) <= input_data.max_hourly_budget, "hourly_rate"
+        if input_data.min_gpu_memory_gb:
+            prob += pl.lpSum(candidate_variables[c] *
+                             self.optimizer_dict[c]["gpu_memory_gb"]
+                             for c in candidate_skus) >= input_data.min_gpu_memory_gb, "gpu_memory_gb"
+        if input_data.max_hourly_budget:
+            prob += pl.lpSum(candidate_variables[c] *
+                             self.optimizer_dict[c]["hourly_rate"]
+                             for c in candidate_skus) <= input_data.max_hourly_budget, "hourly_rate"
         return candidate_skus, candidate_variables, prob
 
     def _result_to_solution_proposition(self,
