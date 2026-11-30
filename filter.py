@@ -76,7 +76,7 @@ async def filter_stage(input_data: OptimizationInput,
     return filtered_list
 
 async def find_load_balancer(provider_region: str, provider: project_enums.ProviderEnum) -> list[LoadBalancerOffer]:
-    query = LoadBalancerOffer.provider_region == project_enums.ContinentEnum.GLOBAL if (
-            provider == project_enums.ProviderEnum.Azure) else LoadBalancerOffer.provider_region == provider_region
-    result = await LoadBalancerOffer.find(query).to_list()
+    if provider == project_enums.ProviderEnum.Azure:
+        result = await LoadBalancerOffer.find(LoadBalancerOffer.provider_region == project_enums.ContinentEnum.GLOBAL).to_list()
+    else: result = await LoadBalancerOffer.find(LoadBalancerOffer.provider_region == provider_region).to_list()
     return result

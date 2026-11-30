@@ -1,7 +1,5 @@
 from enum import StrEnum
 
-# TODO mapping functions or something for AWS Azure fields
-
 class ProviderEnum(StrEnum):
 	AWS = "AWS"
 	Azure = "Azure"
@@ -43,8 +41,6 @@ class ReservedUpfrontVariantEnum(StrEnum):
 	ALL_UPFRONT = "AllUpfront"
 	PARTIAL_UPFRONT = "PartialUpfront"
 	NO_UPFRONT = "NoUpfront"
-
-# TODO the string mappers should be case-independent
 
 class ReservedTermPeriodEnum(StrEnum):
 	ONE_YEAR = "1yr"

@@ -8,16 +8,17 @@ import project_enums
 
 EC2_ALL_REGIONS_LIST_URL = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/region_index.json"
 
-def get_azure_oauth_token() -> str:
-    url = f"https://login.microsoftonline.com/{TENANT}/oauth2/v2.0/token"
+def get_azure_oauth_token(tenant: str, client_id: str, client_secret) -> str:
+    SCOPE = "https://management.azure.com/.default"
+    GRANT_TYPE = "client_credentials"
+    url = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
     req = requests.post(url,
                         headers={'Content-Type': 'application/x-www-form-urlencoded'},
-                        data=f'client_id={CLIENT_ID}&scope={SCOPE}&client_secret={CLIENT_SECRET}&grant_type={GRANT_TYPE}')
+                        data=f'client_id={client_id}&scope={SCOPE}&client_secret={client_secret}&grant_type={GRANT_TYPE}')
     json_response = req.json()
     return json_response['access_token']
 
 def fetch_api(url: str, headers: dict | None = None) -> dict:
-    # print("Parsing url", url)  # TODO logging
     req = requests.get(url, headers=headers)
     return req.json()
 
@@ -74,7 +75,7 @@ class AwsServiceParser(CloudServiceParser):
             filtered_vms ['products'][sku] = vm
 
             for term_code, term in vm_data["terms"]["OnDemand"][sku].items():
-                if len(list(term["priceDimensions"].values())) > 1: print("More than one on-demand offer for", sku) 	# TODO should be logged
+                if len(list(term["priceDimensions"].values())) > 1: print("More than one on-demand offer for", sku)
                 description = list(term["priceDimensions"].values())[0]["description"]
                 if has_substr(description, AwsServiceParser._unsupported_description_substrings): continue
                 filtered_vms['terms']['OnDemand'][sku] = dict()
@@ -202,7 +203,7 @@ class AwsServiceParser(CloudServiceParser):
                         term_attributes['LeaseContractLength']],
                     reserved_upfront_variant=aws_mappings.reserved_upfront_variant_mapper[
                         term_attributes['PurchaseOption']],
-                    hourly_rate=hourly_rate,  # TODO round to 5 numbers
+                    hourly_rate=round(hourly_rate, 5),
                 )
                 prices_list.append(Price)
 
@@ -287,10 +288,10 @@ class AzureServiceParser(CloudServiceParser):
         req = s.get(url)
         json_pages = list()
         page_num = 0
-        last_next_page_link = str()
+        last_next_page_link = url
         while True:
-            while req.status_code == 429:  # TODO this should be checked continuously + 400 is client error, this one can be actually fixed by retries ?
-                retry_time = int(req.headers['Retry-After']) + 5
+            while req.status_code == 429:
+                retry_time = int(req.headers.get('Retry-After', '60')) + 5
                 print(f'Too many requests - waiting {retry_time} seconds')
                 sleep(retry_time)
                 req = s.get(last_next_page_link)
@@ -400,7 +401,7 @@ class AzureServiceParser(CloudServiceParser):
                     purchase_option=project_enums.PurchaseOptionEnum.RESERVED,
                     reserved_term_period=project_enums.ReservedTermPeriodEnum.ONE_YEAR if reservation_term.find('1') != -1 else project_enums.ReservedTermPeriodEnum.THREE_YEARS,  # TODO mapping
                     reserved_upfront_variant=project_enums.ReservedUpfrontVariantEnum.NO_UPFRONT,
-                    hourly_rate=hourly_rate,  # TODO round to 5 numbers
+                    hourly_rate=round(hourly_rate, 5),
                 )
                 prices_list.append(Price)
 
@@ -410,7 +411,7 @@ class AzureServiceParser(CloudServiceParser):
                     purchase_option=project_enums.PurchaseOptionEnum.RESERVED,
                     reserved_term_period=project_enums.ReservedTermPeriodEnum.ONE_YEAR if reservation_term.find('1') != -1 else project_enums.ReservedTermPeriodEnum.THREE_YEARS,  # TODO mapping
                     reserved_upfront_variant=project_enums.ReservedUpfrontVariantEnum.ALL_UPFRONT,
-                    hourly_rate=hourly_rate,  # TODO round to 5 numbers
+                    hourly_rate=round(hourly_rate, 5),
                 )
                 prices_list.append(Price)
 
@@ -498,38 +499,10 @@ class AzureServiceParser(CloudServiceParser):
         converted = AzureServiceParser._convert_lb_to_model(filtered)
         return converted
 
-def parse_aws_api(region):
-    print("Parsing region", region)
-    url = f"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/{region}/index.json"
-    req = requests.get(url, stream=True)
-    with open(f"aws_data/{region}_EC2-Offers.json", "wb") as f:
-        for chunk in req.iter_content(chunk_size=128):
-            f.write(chunk)
-
-def parse_aws_elb_api(region):
-    print("Parsing ELB region", region)
-    url = f"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/{region}/index.json"
-    req = requests.get(url, stream=True)
-    with open(f"aws_data/{region}_ELB-Offers.json", "wb") as f:
-        for chunk in req.iter_content(chunk_size=128):
-            f.write(chunk)
-
-def _load_api_file(path: str) -> dict[str, Any]:
-    aws_elb = dict()
-    with open(path, "r") as f:
-        aws_elb = json.load(f)
-    return aws_elb
-
-def load_ec2_api_file(region: str) -> dict[str, Any]:
-    return _load_api_file(f'aws_data/{region}_EC2-Offers.json')
-
-def load_elb_api_file(region: str) -> dict[str, Any]:
-    return _load_api_file(f"aws_data/{region}_ELB-Offers.json")
-
-def get_available_azure_regions(bearer_token: str) -> list[str]:
+def get_available_azure_regions(subscription_id: str, bearer_token: str) -> list[str]:
     regions_table = list()
     req = requests.get(
-        url=f'https://management.azure.com/subscriptions/{SUBSCRIPTION_ID}/locations?api-version=2022-12-01',
+        url=f'https://management.azure.com/subscriptions/{subscription_id}/locations?api-version=2022-12-01',
         headers={'Authorization': f'Bearer {bearer_token}'}
     )
     json_form = req.json()
@@ -541,53 +514,3 @@ def get_available_azure_regions(bearer_token: str) -> list[str]:
                 or region['name'].find('jio') != -1): continue
         regions_table.append(region['name'])
     return regions_table
-
-def get_current_azure_sku_api_version(bearer_token: str) -> str:
-    url = f"https://management.azure.com/subscriptions/{SUBSCRIPTION_ID}/providers/Microsoft.Compute?api-version=2021-04-01"
-    req = requests.get(url,
-                       headers={'Authorization': f'Bearer {bearer_token}'})
-    json_form = req.json()
-    for resource in json_form['resourceTypes']:
-        if resource['resourceType'] == 'virtualMachines':
-            return resource['apiVersions'][0]
-
-def parse_azure_sku_api(bearer_token: str, region, api_version):
-    print("Parsing Azure SKU region", region, " and api version", api_version)
-    url = f"https://management.azure.com/subscriptions/{SUBSCRIPTION_ID}/providers/Microsoft.Compute/skus?api-version={api_version}&$filter=location eq '{region}'"
-    req = requests.get(url,
-                       headers={'Authorization': f'Bearer {bearer_token}'})
-    with open(f"azure_data/skus/{region}_VMs-SKUs.json", "w") as f:
-        json.dump(req.json(), f, indent=4)
-# The multiple JSON objects can be seen where each one has for example the next page link
-# To fix it we need to either wrap the entire JSON in another {}
-def parse_azure_pricing_api(region):
-    print("Parsing Azure Pricing region", region)
-    url = f"https://prices.azure.com/api/retail/prices?$filter=serviceName eq 'Virtual Machines' and armRegionName eq '{region}'"
-    req = requests.get(url)
-    json_pages = list()
-    page_num = 0
-    last_next_page_link = str()
-    with open(f"azure_data/pricing/{region}_VMs-Offers.json", "w") as f:
-        while True:
-            if req.status_code == 429:	# TODO this should be checked continuously + 400 is client error, this one can be actually fixed by retries ?
-                print('Too many requests - waiting 5 seconds')
-                sleep(5)
-                req = requests.get(last_next_page_link)
-            page_num += 1
-            print("Parsing page", page_num)
-            json_resp: dict = req.json()
-            json_pages.append(json_resp)
-            if not json_resp.get('NextPageLink'): break
-            else:
-                last_next_page_link = json_resp['NextPageLink']
-                req = requests.get(last_next_page_link)
-        json.dump(json_pages, f, indent=4)
-
-def parse_azure_lb_pricing():
-    url = f"https://prices.azure.com/api/retail/prices?$filter=serviceName eq 'Load Balancer' and armRegionName eq 'Global'"
-    req = requests.get(url)
-    with open(f"azure_data/pricing/eastus-LB-Offers.json", "w") as f:
-        json.dump(req.json(), f, indent=4)
-
-if __name__ == "__main__":
-    parse_azure_lb_pricing()

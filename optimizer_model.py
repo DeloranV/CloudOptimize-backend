@@ -22,19 +22,18 @@ class OptimizationInput(BaseModel):
 	reserved_term_periods: Optional[list[project_enums.ReservedTermPeriodEnum]] = None
 	max_hourly_budget: Annotated[Optional[float], Field(gt=0)] = None
 
-	# TODO are these "else" brnaches needed when raising ?
 	@model_validator(mode='after')
 	def check_cluster_search_num_of_instances(self) -> Self:
 		if self.cluster_search and self.num_of_results: raise ValueError(
 			"When cluster_search=true, num_of_results shall be null")
-		else: return self
+		return self
 
 	@model_validator(mode='after')
 	def check_azure_min_gpu_memory_gb(self) -> Self:
 		if self.providers and project_enums.ProviderEnum.Azure in self.providers and self.min_gpu_memory_gb: raise ValueError(
 			"When 'Azure' is selected, min_gpu_memory_gb shall be null"
 		)
-		else: return self
+		return self
 
 	@model_validator(mode='after')
 	def check_on_demand_no_reserved_options(self) -> Self:
@@ -42,13 +41,13 @@ class OptimizationInput(BaseModel):
 				self.reserved_term_periods or self.reserved_upfront_variants): raise ValueError(
 			"When 'OnDemand' purchase option is selected, reserved_term_periods or reserved_upfront_variants shall be null"
 		)
-		else: return self
+		return self
 
 	@model_validator(mode='after')
 	def check_gpu_specs_instance_family(self) -> Self:
 		if self.instance_families and project_enums.InstanceFamilyEnum.GPU_OPTIMIZED not in self.instance_families and self.min_gpu_count > 0.0 or self.min_gpu_memory_gb:
 			raise ValueError("If min_gpu_count or min_gpu_memory_gb are greater than 0.0, GpuOptimized instance family shall be included")
-		else: return self
+		return self
 
 class VirtualMachineProposition(BaseModel):
 	provider_sku: str

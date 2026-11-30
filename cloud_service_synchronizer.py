@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 
 import aws_mappings
@@ -47,22 +48,27 @@ async def save_to_mongodb():
     await init_beanie(database=client.db_name, document_models=[cloud_service_model.VirtualMachineOffer, cloud_service_model.LoadBalancerOffer])
 
     regions = get_available_aws_regions()
-    aws_parser = AwsServiceParser(['us-east-1'])
-    parsed_data = aws_parser.parse_vm_data()
-    # parsed_data = aws_parser.parse_lb_data()
+    aws_parser = AwsServiceParser(regions)
+    vm_data = aws_parser.parse_vm_data()
+    lb_data = aws_parser.parse_lb_data()
 
-    # print("Inserting AWS data")
-    # await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)
+    print("Inserting AWS data")
+    await cloud_service_model.VirtualMachineOffer.insert_many(vm_data)
+    await cloud_service_model.LoadBalancerOffer.insert_many(lb_data)
 
-    # bearer = get_azure_oauth_token()
-    # regions = get_available_azure_regions(bearer)
-    # azure_parser = AzureServiceParser(['eastus'], bearer, "ee4a55f0-f1b7-478a-a1f3-53e15caa6b13")
-    # parsed_data = azure_parser.parse_vm_data()
-    # parsed_lb_data = azure_parser.parse_lb_data()
+    TENANT = os.getenv("TENANT")
+    CLIENT_ID = os.getenv("CLIENT_ID")
+    CLIENT_SECRET = os.getenv("CLIENT_SECRET")
+    bearer = get_azure_oauth_token(TENANT, CLIENT_ID, CLIENT_SECRET)
+    SUBSCRIPTION_ID = os.getenv("SUBSCRIPTION_ID")
+    regions = get_available_azure_regions(SUBSCRIPTION_ID, bearer)
+    azure_parser = AzureServiceParser(regions, bearer, "ee4a55f0-f1b7-478a-a1f3-53e15caa6b13")
+    vm_data = azure_parser.parse_vm_data()
+    lb_data = azure_parser.parse_lb_data()
 
     print("Inserting Azure data")
-    await cloud_service_model.VirtualMachineOffer.insert_many(parsed_data)  # TODO why can we insert loadbalanceroffer into virtualmachineoffer collerction ?
-    # await cloud_service_model.LoadBalancerOffer.insert_many(parsed_lb_data)
+    await cloud_service_model.VirtualMachineOffer.insert_many(vm_data)  # TODO why can we insert loadbalanceroffer into virtualmachineoffer collerction ?
+    await cloud_service_model.LoadBalancerOffer.insert_many(lb_data)
 
 # TODO ALL THIS DB SAVING SHOULD BE A TRANSACTION
 

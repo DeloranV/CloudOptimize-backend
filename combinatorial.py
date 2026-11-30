@@ -22,7 +22,6 @@ class CandidateSet(BaseModel):
 # as VirtualMachineOffer and save them in the state of the class. Then, during reverse-conversion, we would have the
 # initial VirtualMachineOffer details available in the state of this class, without the need for DB lookup. We can do
 # this by some sort of mapper attribute maybe
-# TODO optimizer output also has num_of_instances. Maybe we should return list of VirtualMachineProposiition
 class CombinatorialOptimizer:
     def __init__(self, candidate_set: CandidateSet):
         self.load_balancer_offer = candidate_set.load_balancer_offer
