@@ -5,6 +5,7 @@ from abc import ABC, abstractmethod
 import cloud_service_model
 import aws_mappings, azure_mappings
 import project_enums
+import datetime as dt
 
 EC2_ALL_REGIONS_LIST_URL = "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/region_index.json"
 
@@ -36,6 +37,13 @@ def has_substr(value: str, substr_collection: list[str]) -> bool:
     for substr in substr_collection:
         if value.lower().find(substr.lower()) != -1: return True
     return False
+
+def is_current_offer(start_date: dt.datetime, end_date: dt.datetime | None = None) -> bool:
+    start_date_utc = start_date.astimezone(tz=dt.timezone.utc)
+    now_utc = dt.datetime.now(tz=dt.timezone.utc)
+    if not end_date: return start_date_utc < now_utc
+    end_date_utc = end_date.astimezone(tz=dt.timezone.utc)
+    return start_date_utc < now_utc < end_date_utc
 
 class CloudServiceParser(ABC):
     def __init__(self, regions: list[str]):
@@ -324,6 +332,9 @@ class AzureServiceParser(CloudServiceParser):
                 if has_substr(item['armSkuName'], AzureServiceParser._unsupported_arm_sku_name_substrings): continue
                 if not vm_capabilities_dict.get(item["armSkuName"]): continue   # Standard_M32bs_v4 is in eastus offers but not skus
                 if item['retailPrice'] == 0.0: continue
+                effective_start_date_iso = dt.datetime.fromisoformat(item['effectiveStartDate'])
+                effective_end_date_iso = dt.datetime.fromisoformat(item.get('effectiveEndDate')) if item.get('effectiveEndDate') else None
+                if not is_current_offer(effective_start_date_iso, effective_end_date_iso): continue
                 associated_vm_capabilities = vm_capabilities_dict[item["armSkuName"]]
                 os_type = 'Windows' if item['productName'].find('Windows') != -1 else 'Linux'
                 # ID idea - armSkuName + armRegionName + os
