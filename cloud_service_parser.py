@@ -369,6 +369,7 @@ class AzureServiceParser(CloudServiceParser):
                         'reservationTerm': item['reservationTerm'],
                         'retailPrice': item['retailPrice']
                     })
+                else: continue
         return filtered
 
     @staticmethod
@@ -389,7 +390,7 @@ class AzureServiceParser(CloudServiceParser):
             )
 
             prices_list = list()
-            for onDemandTerm in service_data["terms"]["OnDemand"][sku["vm_custom_id"]]:
+            for onDemandTerm in service_data["terms"]["OnDemand"].get(sku["vm_custom_id"], []):
                 offer_term = cloud_service_model.OfferTerm(
                     provider_offer_code=onDemandTerm["meterId"],    # TODO
                     purchase_option=project_enums.PurchaseOptionEnum.ON_DEMAND,
@@ -425,7 +426,7 @@ class AzureServiceParser(CloudServiceParser):
                     hourly_rate=round(hourly_rate, 5),
                 )
                 prices_list.append(Price)
-
+            if len(prices_list) == 0: continue
             virtual_machine_offer = cloud_service_model.VirtualMachineOffer(
                 provider=project_enums.ProviderEnum.Azure,
                 provider_sku=sku["vm_custom_id"],
