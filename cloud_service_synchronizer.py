@@ -5,7 +5,7 @@ import time
 import aws_mappings
 import cloud_service_model
 
-from cloud_service_parser import load_ec2_api_file, load_elb_api_file, get_available_aws_regions, AwsServiceParser, AzureServiceParser, get_available_azure_regions, get_azure_oauth_token
+from cloud_service_parser import get_available_aws_regions, AwsServiceParser, AzureServiceParser, get_available_azure_regions, get_azure_oauth_token
 from typing import Any, Optional
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
@@ -43,6 +43,18 @@ def elb_to_mongodb_model(elb_pricing: dict[str, Any]) -> list[cloud_service_mode
         products.append(load_balancer_offer)
     return products
 
+async def insert_batched_vmoffers(vm_data: list[cloud_service_model.VirtualMachineOffer], batch_size: int):
+    i = 0
+    batch = []
+    for vm in vm_data:
+        print("Processing batch", i)
+        if i != 0 and i % batch_size == 0:
+            await cloud_service_model.VirtualMachineOffer.insert_many(batch)
+            batch = []
+        batch.append(vm)
+        i += 1
+    if len(batch) > 0: await cloud_service_model.VirtualMachineOffer.insert_many(batch)
+
 async def save_to_mongodb():
     client = AsyncMongoClient()
     await init_beanie(database=client.db_name, document_models=[cloud_service_model.VirtualMachineOffer, cloud_service_model.LoadBalancerOffer])
@@ -53,7 +65,7 @@ async def save_to_mongodb():
     lb_data = aws_parser.parse_lb_data()
 
     print("Inserting AWS data")
-    await cloud_service_model.VirtualMachineOffer.insert_many(vm_data)
+    await insert_batched_vmoffers(vm_data, 50)
     await cloud_service_model.LoadBalancerOffer.insert_many(lb_data)
 
     TENANT = os.getenv("TENANT")
@@ -67,9 +79,12 @@ async def save_to_mongodb():
     lb_data = azure_parser.parse_lb_data()
 
     print("Inserting Azure data")
-    await cloud_service_model.VirtualMachineOffer.insert_many(vm_data)  # TODO why can we insert loadbalanceroffer into virtualmachineoffer collerction ?
+    await insert_batched_vmoffers(vm_data, 50)
     await cloud_service_model.LoadBalancerOffer.insert_many(lb_data)
 
+    await client.close()
+
+# TODO why can we insert loadbalanceroffer into virtualmachineoffer collerction ?
 # TODO ALL THIS DB SAVING SHOULD BE A TRANSACTION
 
 if __name__ == "__main__":
