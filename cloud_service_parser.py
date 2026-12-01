@@ -318,6 +318,7 @@ class AzureServiceParser(CloudServiceParser):
     _unsupported_sku_name_substrings = ["Spot", "Low Priority", "LowPriority"]
     _unsupported_arm_sku_name_substrings = ["Promo"]
     _supported_resource_types = ['virtualMachines']
+    _unsupported_product_name_substrings = ["Cloud Services"]
 
     def _filter_unused_vms(vm_data: dict[str, Any], pricing_data: list[dict[str, Any]]):
         filtered = {'products': dict(), 'terms': {'OnDemand': dict(), 'Reserved': dict()}}
@@ -330,6 +331,7 @@ class AzureServiceParser(CloudServiceParser):
                 if not in_collection(item['type'], AzureServiceParser._supported_types): continue
                 if has_substr(item['skuName'], AzureServiceParser._unsupported_sku_name_substrings): continue
                 if has_substr(item['armSkuName'], AzureServiceParser._unsupported_arm_sku_name_substrings): continue
+                if has_substr(item["productName"], AzureServiceParser._unsupported_product_name_substrings): continue
                 if not vm_capabilities_dict.get(item["armSkuName"]): continue   # Standard_M32bs_v4 is in eastus offers but not skus
                 if item['retailPrice'] == 0.0: continue
                 effective_start_date_iso = dt.datetime.fromisoformat(item['effectiveStartDate'])
