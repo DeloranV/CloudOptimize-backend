@@ -4,10 +4,8 @@ from optimizer_model import OptimizationInput, OptimizationOutput, SolutionPropo
 from combinatorial import CombinatorialOptimizer, CandidateSet
 
 async def run_combinatorial_optimization(input_data: OptimizationInput) -> OptimizationOutput:
-	all_providers = [p for p in project_enums.ProviderEnum]
-	all_continents = [c for c in project_enums.ContinentEnum]
-	selected_providers = input_data.providers if input_data.providers else all_providers
-	selected_continents = input_data.continents if input_data.continents else all_continents
+	selected_providers = input_data.providers or list(project_enums.ProviderEnum)
+	selected_continents = input_data.continents or list(project_enums.ContinentEnum)
 	best_solutions_per_provider: dict[project_enums.ProviderEnum, SolutionProposition] = dict()
 	for provider in selected_providers:
 		for continent in selected_continents:
@@ -19,7 +17,7 @@ async def run_combinatorial_optimization(input_data: OptimizationInput) -> Optim
 				input_data.providers = [provider]
 				filtered = await filter_stage(input_data, provider_region)
 				load_balancer = await find_load_balancer(provider_region, provider)
-				if len(filtered) == 0 or len(load_balancer) == 0: continue
+				if not filtered or not load_balancer: continue
 				current_candidate_set = CandidateSet(
 					provider=provider,
 					provider_region=provider_region,
@@ -29,6 +27,7 @@ async def run_combinatorial_optimization(input_data: OptimizationInput) -> Optim
 				)
 				current_combinatorial_optimizer = CombinatorialOptimizer(current_candidate_set)
 				current_solution_proposition = current_combinatorial_optimizer.findOptimalSolution(input_data)
+				if not current_solution_proposition: continue
 				current_best_solution = best_solutions_per_provider.get(provider)
 				if not current_best_solution or current_solution_proposition.total_hourly_rate < current_best_solution.total_hourly_rate:
 					best_solutions_per_provider[provider] = current_solution_proposition

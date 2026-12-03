@@ -1,4 +1,6 @@
 import pulp as pl
+
+import project_enums
 from cloud_service_model import VirtualMachineOffer, LoadBalancerOffer
 from project_enums import ProviderEnum, ContinentEnum
 from optimizer_model import OptimizationInput, OptimizationOutput, VirtualMachineProposition, LoadBalancerProposition, SolutionProposition
@@ -30,46 +32,62 @@ class CombinatorialOptimizer:
         self.candidate_set_continent = candidate_set.continent
         self.optimizer_dict: dict[str, dict[str, Any]] = dict()
         self.sku_to_mongodb: dict[str, VirtualMachineOffer] = dict()
+
         for c in candidate_set.virtual_machine_offers:
-            self.optimizer_dict[c.provider_sku] = {
+            reserved_term_period: str = "None"
+            reserved_upfront_variant: str = "None"
+            if c.offer_terms[0].purchase_option == project_enums.PurchaseOptionEnum.RESERVED:
+                if c.offer_terms[0].reserved_term_period:
+                    reserved_term_period = c.offer_terms[0].reserved_term_period
+                if c.offer_terms[0].reserved_upfront_variant:
+                    reserved_upfront_variant = c.offer_terms[0].reserved_upfront_variant
+            vm_optimizer_id = (f'{c.provider_sku}-{c.offer_terms[0].purchase_option}'
+                               f'-{reserved_term_period}-{reserved_upfront_variant}')  # TODO after unwind there is only one term per document anyways, right ?
+            self.optimizer_dict[vm_optimizer_id] = {
                 "vcpu": c.virtual_machine_specs.vcpu,
                 "memory_gb": c.virtual_machine_specs.memory_gb,
                 "storage_gb": c.virtual_machine_specs.storage_gb,
                 "gpu_count": c.virtual_machine_specs.gpu_count,
-                "gpu_memory_gb": c.virtual_machine_specs.gpu_memory_gb if c.virtual_machine_specs.gpu_memory_gb else 0.0,
+                "gpu_memory_gb": c.virtual_machine_specs.gpu_memory_gb or 0.0,
                 "hourly_rate": c.offer_terms[0].hourly_rate
             }
-            self.sku_to_mongodb[c.provider_sku] = c
+            self.sku_to_mongodb[vm_optimizer_id] = c
 
     def _build_mip_problem(self, input_data: OptimizationInput) -> (list[str], dict, pl.LpProblem):
-        prob = pl.LpProblem("cluter_search", pl.LpMinimize)
-        candidate_skus = [k for k in self.optimizer_dict.keys()]
+        prob = pl.LpProblem("cluster_search", pl.LpMinimize)
+        candidate_skus = list(self.optimizer_dict.keys())
         candidate_variables = prob.add_variable_dicts("candidate_variables",
                                                       candidate_skus,
                                                       lowBound=0,
                                                       cat=pl.LpInteger)
-        prob += pl.lpSum(candidate_variables[c] * self.optimizer_dict[c]["hourly_rate"] for c in candidate_skus)
-        prob += pl.lpSum(candidate_variables[c] for c in candidate_skus) >= 1, "at least 1 instance"
+        lb_rate = self.load_balancer_offer.offer_term.hourly_rate
+
+        # Funkcja celu (4.1)
+        prob += lb_rate + pl.lpSum(candidate_variables[c] *
+                                   self.optimizer_dict[c]["hourly_rate"] for c in candidate_skus)
+
+        # Ograniczenia zasobowe i budżetowe (4.2) - (4.8)
+        prob += pl.lpSum(candidate_variables[c] for c in candidate_skus) >= 1,
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["vcpu"]
-                         for c in candidate_skus) >= input_data.min_vcpu, "vcpu"
+                         for c in candidate_skus) >= input_data.min_vcpu,
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["memory_gb"]
-                         for c in candidate_skus) >= input_data.min_memory_gb, "memory_gb"
+                         for c in candidate_skus) >= input_data.min_memory_gb,
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["storage_gb"]
-                         for c in candidate_skus) >= input_data.min_storage_gb, "storage_gb"
+                         for c in candidate_skus) >= input_data.min_storage_gb,
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["gpu_count"]
-                         for c in candidate_skus) >= input_data.min_gpu_count, "gpu_count"
+                         for c in candidate_skus) >= input_data.min_gpu_count,
         if input_data.min_gpu_memory_gb:
             prob += pl.lpSum(candidate_variables[c] *
                              self.optimizer_dict[c]["gpu_memory_gb"]
-                             for c in candidate_skus) >= input_data.min_gpu_memory_gb, "gpu_memory_gb"
+                             for c in candidate_skus) >= input_data.min_gpu_memory_gb,
         if input_data.max_hourly_budget:
-            prob += pl.lpSum(candidate_variables[c] *
-                             self.optimizer_dict[c]["hourly_rate"]
-                             for c in candidate_skus) <= input_data.max_hourly_budget, "hourly_rate"
+            prob += lb_rate + pl.lpSum(candidate_variables[c] *
+                                       self.optimizer_dict[c]["hourly_rate"]
+                                       for c in candidate_skus) <= input_data.max_hourly_budget,
         return candidate_skus, candidate_variables, prob
 
     def _result_to_solution_proposition(self,
@@ -77,8 +95,10 @@ class CombinatorialOptimizer:
                                                candidate_variables: dict) -> SolutionProposition:
         virtual_machine_propositions: list[VirtualMachineProposition] = list()
         for c in candidate_skus:
-            num_of_instances = int(pl.value(candidate_variables[c]))
-            if num_of_instances == 0: continue
+            raw_val = pl.value(candidate_variables[c])
+            num_of_instances = int(round(raw_val)) if raw_val else 0
+            if num_of_instances == 0:
+                continue
             virtual_machine_offer = self.sku_to_mongodb[c]
             virtual_machine_proposition = VirtualMachineProposition(
                 provider_sku=virtual_machine_offer.provider_sku,
@@ -107,35 +127,11 @@ class CombinatorialOptimizer:
         return solution_proposition
 
     def findOptimalSolution(self,
-                            input_data: OptimizationInput) -> SolutionProposition:
+                            input_data: OptimizationInput) -> SolutionProposition | None:
         candidate_skus, candidate_variables, prob = self._build_mip_problem(input_data)
-        prob.writeLP('test_prob.lp')
-        solver1 = pl.HiGHS(
-            msg=True,
-            threads=1,  # Critical under concurrency: 1 thread per solve
-            timeLimit=10.0,  # Hard cap per region so nothing can ever hang
-            # gapRel=0.005,  # Optional: stop within 0.5% of optimal to avoid tail-end symmetry stalls
-        )
-        import math
-
-        model_dict = prob.toDict()
-
-        for con in model_dict.get("constraints", []):
-            name = con.get("name")
-            const = con.get("constant")
-            if const is not None and (not math.isfinite(const) or abs(const) >= 1e9):
-                print(f"[BAD RHS]   constraint={name} constant={const}")
-            for term in con.get("coefficients", []):
-                val = term["value"]
-                if not math.isfinite(val) or abs(val) >= 1e9 or (val != 0 and abs(val) < 1e-9):
-                    print(f"[BAD COEF]  constraint={name} var={term['name']} coef={val}")
-
-        for var in model_dict.get("variables", []):
-            for b_name in ("lowBound", "upBound"):
-                b_val = var.get(b_name)
-                if b_val is not None and (not math.isfinite(b_val) or abs(b_val) >= 1e9):
-                    print(f"[BAD BOUND] var={var['name']} {b_name}={b_val}")
-        result = prob.solve(solver1)
-
+        solver1 = pl.HiGHS(msg=False, threads=1, timeLimit=10.0)
+        result: pl.LpSolveStats = prob.solve(solver1)
+        if result.status == pl.LpSolveStatus.Infeasible:
+            return None
         solution_proposition = self._result_to_solution_proposition(candidate_skus, candidate_variables)
         return solution_proposition
