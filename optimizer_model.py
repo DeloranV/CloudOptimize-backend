@@ -6,7 +6,7 @@ from pydantic import Field, BaseModel, model_validator
 
 class OptimizationInput(BaseModel):
 	cluster_search: bool = True
-	num_of_results: Annotated[int | None, Field(gt=0)] = None
+	num_of_single_instances: Annotated[int | None, Field(gt=0)] = None
 	providers: Optional[list[project_enums.ProviderEnum]] = None
 	continents: Optional[list[project_enums.ContinentEnum]] = None
 	instance_families: Optional[list[project_enums.InstanceFamilyEnum]] = None

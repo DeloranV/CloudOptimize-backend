@@ -5,7 +5,6 @@ class ProviderEnum(StrEnum):
 	Azure = "Azure"
 
 class ContinentEnum(StrEnum):
-	GLOBAL = "Global"
 	NORTH_AMERICA = "NorthAmerica"
 	SOUTH_AMERICA = "SouthAmerica"
 	EUROPE = "Europe"
@@ -13,6 +12,7 @@ class ContinentEnum(StrEnum):
 	OCEANIA = "Oceania"
 	AFRICA = "Africa"
 	MIDDLE_EAST = "MiddleEast"
+	GLOBAL = "Global"
 
 class InstanceFamilyEnum(StrEnum):
 	GENERAL_PURPOSE = "GeneralPurpose"

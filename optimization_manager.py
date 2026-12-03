@@ -9,6 +9,7 @@ async def run_combinatorial_optimization(input_data: OptimizationInput) -> Optim
 	best_solutions_per_provider: dict[project_enums.ProviderEnum, SolutionProposition] = dict()
 	for provider in selected_providers:
 		for continent in selected_continents:
+			if continent == project_enums.ContinentEnum.GLOBAL: continue
 			if provider == project_enums.ProviderEnum.AWS:
 				provider_region_search_space = aws_mappings.continent_to_provider_region[continent]
 			else:
@@ -26,7 +27,7 @@ async def run_combinatorial_optimization(input_data: OptimizationInput) -> Optim
 					load_balancer_offer=load_balancer[0] if len(load_balancer) > 0 else None
 				)
 				current_combinatorial_optimizer = CombinatorialOptimizer(current_candidate_set)
-				current_solution_proposition = current_combinatorial_optimizer.findOptimalSolution(input_data)
+				current_solution_proposition = current_combinatorial_optimizer.find_optimal_solution(input_data)
 				if not current_solution_proposition: continue
 				current_best_solution = best_solutions_per_provider.get(provider)
 				if not current_best_solution or current_solution_proposition.total_hourly_rate < current_best_solution.total_hourly_rate:

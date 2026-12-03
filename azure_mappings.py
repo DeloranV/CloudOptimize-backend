@@ -2,7 +2,6 @@ import project_enums
 from project_enums import InstanceFamilyEnum, ContinentEnum
 
 continent_to_azure_region: dict[ContinentEnum, list[str]] = {
-    ContinentEnum.GLOBAL: ["Global"],
     ContinentEnum.NORTH_AMERICA: [
         "eastus",
         "eastus2",
@@ -86,6 +85,7 @@ continent_to_azure_region: dict[ContinentEnum, list[str]] = {
         "israelcentral",
         "saudiarabiaeast",  # preview / upcoming (Dammam)
     ],
+    ContinentEnum.GLOBAL: ["Global"],
 }
 
 continent_mapper: dict[str, ContinentEnum] = {

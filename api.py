@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI, Request, Response, status, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
@@ -6,14 +7,13 @@ from cloud_service_model import VirtualMachineOffer, LoadBalancerOffer
 from beanie import init_beanie
 from pymongo import AsyncMongoClient
 from optimization_manager import find_optimal_solutions
-from limits import storage, strategies, parse, RateLimitItemPerSecond
+from limits import RateLimitItemPerSecond
+import limits.aio
 
-router = APIRouter(
-    prefix="/api"
-)
+MONGODB_URI = os.getenv("MONGODB_URI", "mongodb://localhost:27017")
 
 mongodb_client = AsyncMongoClient(
-    "mongodb://localhost:27017",
+    MONGODB_URI,
     maxPoolSize=10,
     minPoolSize=10,
     waitQueueTimeoutMS=30_000,
@@ -26,35 +26,39 @@ async def lifespan(app: FastAPI):
     await mongodb_client.close()
 
 app = FastAPI(lifespan=lifespan)
+cors_frontend_origin = os.getenv("CORS_FRONTEND_ORIGIN", "http://127.0.0.1:5173")
+
+router = APIRouter(
+    prefix="/api"
+)
+
+@router.post("/optimize")
+async def optimize(input_data: OptimizationInput) -> OptimizationOutput:
+    result = await find_optimal_solutions(input_data)
+    return result
+
+limits_storage = limits.aio.storage.MongoDBStorage(MONGODB_URI)
+limiter = limits.aio.strategies.SlidingWindowCounterRateLimiter(limits_storage)
+fifteen_per_second = RateLimitItemPerSecond(15, 1)
+
+# # TODO do we need to set additional headers for the 429 response ?
+@app.middleware("http")
+async def execute_rate_limit(request: Request, call_next):
+    if request.method == "OPTIONS":
+        return await call_next(request)
+    client_ip = request.client.host
+    allowed = await limiter.hit(fifteen_per_second, "RateLimiter", client_ip)
+    response = Response(status_code=status.HTTP_429_TOO_MANY_REQUESTS)
+    if allowed:
+        response = await call_next(request)
+    return response
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow the frontend to talk to backend
+    allow_origins=[cors_frontend_origin],
     allow_credentials=True,
-    allow_methods=["*"],  # Allow all methods (OPTIONS, POST, GET)
+    allow_methods=["*"],
     allow_headers=["*"],
 )
 
 app.include_router(router)
-
-# TODO verify we get a single offer for AWS (and Azure when implemented) from single cheapest region in the continent
-# TODO return error if problem is infeasible
-@router.post("/optimize")
-async def combinatorial_test(input_data: OptimizationInput) -> OptimizationOutput:
-    result = await find_optimal_solutions(input_data)
-    return result
-
-# limits_storage = storage.RedisStorage('redis://localhost:6379')
-# limiter = strategies.FixedWindowRateLimiter(limits_storage)
-# one_per_minute = RateLimitItemPerSecond(20, 1)
-#
-# # TODO do we need to set additional headers for the 429 response ?
-# # TODO would be good to disable it in "dev" so that we can do stress/k6 testing
-# @app.middleware("http")
-# async def execute_rate_limit(request: Request, call_next):
-#     client_ip = request.client.host
-#     limiter.test(one_per_minute, )
-#     # if allowed: response = await call_next(request)
-#     # else: response = Response(status_code=status.HTTP_429_TOO_MANY_REQUESTS)
-#     response = await call_next(request)
-#     return response

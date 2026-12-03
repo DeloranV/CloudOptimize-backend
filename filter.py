@@ -26,9 +26,9 @@ def convert_filtered_to_output(output_data: list[VirtualMachineOffer]) -> Optimi
 async def filter_stage(input_data: OptimizationInput,
                        provider_region: str = None) -> list[VirtualMachineOffer]:
     search_filter = dict()
-    limit = 100 # TODO ADJUST ACCORDING TO BENCHMARKS
+    limit = 500
     if not input_data.cluster_search:
-        if input_data.num_of_results: limit = input_data.num_of_results
+        if input_data.num_of_single_instances: limit = input_data.num_of_single_instances
         else: limit = 25
     if provider_region:
         search_filter["provider_region"] = provider_region
@@ -37,6 +37,8 @@ async def filter_stage(input_data: OptimizationInput,
         search_filter["virtual_machine_specs.memory_gb"] = {"$gte": input_data.min_memory_gb}
         search_filter["virtual_machine_specs.storage_gb"] = {"$gte": input_data.min_storage_gb}
         search_filter["virtual_machine_specs.gpu_count"] = {"$gte": input_data.min_gpu_count}
+        if input_data.min_gpu_memory_gb:
+            search_filter["virtual_machine_specs.gpu_memory_gb"] = {"$gte": input_data.min_gpu_memory_gb}
 
     if input_data.providers: search_filter["provider"] = { "$in": [provider.value for provider in input_data.providers] }
     if input_data.continents: search_filter["continent"] = { "$in": [continent.value for continent in input_data.continents] }
@@ -57,9 +59,6 @@ async def filter_stage(input_data: OptimizationInput,
     if input_data.max_hourly_budget is not None:
         offer_terms_filters["hourly_rate"] = { "$lte": input_data.max_hourly_budget }
     if offer_terms_filters: search_filter["offer_terms"] = { "$elemMatch": offer_terms_filters }
-
-    if input_data.min_gpu_memory_gb is not None:
-        search_filter["virtual_machine_specs.gpu_memory_gb"] = {"$gte": input_data.min_gpu_memory_gb}
 
     aggregate_pipeline = [{"$unwind": "$offer_terms"}]
     if offer_terms_filters: aggregate_pipeline.append({"$match": {f"offer_terms.{k}": v for k, v in offer_terms_filters.items()}})

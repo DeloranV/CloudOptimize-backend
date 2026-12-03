@@ -67,27 +67,27 @@ class CombinatorialOptimizer:
                                    self.optimizer_dict[c]["hourly_rate"] for c in candidate_skus)
 
         # Ograniczenia zasobowe i budżetowe (4.2) - (4.8)
-        prob += pl.lpSum(candidate_variables[c] for c in candidate_skus) >= 1,
+        prob += pl.lpSum(candidate_variables[c] for c in candidate_skus) >= 1
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["vcpu"]
-                         for c in candidate_skus) >= input_data.min_vcpu,
+                         for c in candidate_skus) >= input_data.min_vcpu
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["memory_gb"]
-                         for c in candidate_skus) >= input_data.min_memory_gb,
+                         for c in candidate_skus) >= input_data.min_memory_gb
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["storage_gb"]
-                         for c in candidate_skus) >= input_data.min_storage_gb,
+                         for c in candidate_skus) >= input_data.min_storage_gb
         prob += pl.lpSum(candidate_variables[c] *
                          self.optimizer_dict[c]["gpu_count"]
-                         for c in candidate_skus) >= input_data.min_gpu_count,
+                         for c in candidate_skus) >= input_data.min_gpu_count
         if input_data.min_gpu_memory_gb:
             prob += pl.lpSum(candidate_variables[c] *
                              self.optimizer_dict[c]["gpu_memory_gb"]
-                             for c in candidate_skus) >= input_data.min_gpu_memory_gb,
+                             for c in candidate_skus) >= input_data.min_gpu_memory_gb
         if input_data.max_hourly_budget:
             prob += lb_rate + pl.lpSum(candidate_variables[c] *
                                        self.optimizer_dict[c]["hourly_rate"]
-                                       for c in candidate_skus) <= input_data.max_hourly_budget,
+                                       for c in candidate_skus) <= input_data.max_hourly_budget
         return candidate_skus, candidate_variables, prob
 
     def _result_to_solution_proposition(self,
@@ -126,12 +126,12 @@ class CombinatorialOptimizer:
         )
         return solution_proposition
 
-    def findOptimalSolution(self,
+    def find_optimal_solution(self,
                             input_data: OptimizationInput) -> SolutionProposition | None:
         candidate_skus, candidate_variables, prob = self._build_mip_problem(input_data)
         solver1 = pl.HiGHS(msg=False, threads=1, timeLimit=10.0)
         result: pl.LpSolveStats = prob.solve(solver1)
-        if result.status == pl.LpSolveStatus.Infeasible:
+        if result.status != pl.LpSolveStatus.Optimal:
             return None
         solution_proposition = self._result_to_solution_proposition(candidate_skus, candidate_variables)
         return solution_proposition
